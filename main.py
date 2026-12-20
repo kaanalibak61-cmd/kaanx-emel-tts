@@ -1,70 +1,48 @@
 
-import os
-import httpx
+import edge_tts
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import Response
 
-app = FastAPI(title="KaanX Murat TTS")
+app = FastAPI(title="KaanX TTS")
 
-FISH_API_KEY = os.getenv("FISH_API_KEY")
-MURAT_VOICE_ID = "c006808fee7148e5b7f8586f0a341ddf"
+VOICE = "tr-TR-EmelNeural"
+RATE = "+5%"
+PITCH = "+3Hz"
 
 @app.get("/")
 def home():
     return {
-        "status": "KaanX TTS online",
-        "voice": "Murat",
-        "model": "s3-pro"
+        "status": "online",
+        "voice": VOICE,
+        "rate": RATE,
+        "pitch": PITCH
     }
 
 @app.get("/tts")
 async def tts(text: str = Query(..., min_length=1, max_length=1200)):
-    if not FISH_API_KEY:
-        raise HTTPException(
-            status_code=500,
-            detail="FISH_API_KEY ayarlanmamis"
+    try:
+        communicate = edge_tts.Communicate(
+            text=text,
+            voice=VOICE,
+            rate=RATE,
+            pitch=PITCH
         )
 
-    headers = {
-        "Authorization": f"Bearer {FISH_API_KEY}",
-        "Content-Type": "application/json",
-        "model": "s3-pro"
-    }
+        audio = bytearray()
 
-    payload = {
-        "text": text,
-        "reference_id": MURAT_VOICE_ID
-    }
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio.extend(chunk["data"])
 
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            result = await client.post(
-                "https://api.fish.audio/v1/tts",
-                headers=headers,
-                json=payload
-            )
-
-        if result.status_code != 200:
-            raise HTTPException(
-                status_code=502,
-                detail="Fish Audio ses hatasi: " + result.text[:300]
-            )
-
-        if not result.content:
-            raise HTTPException(
-                status_code=502,
-                detail="Bos ses dosyasi"
-            )
+        if not audio:
+            raise HTTPException(502, "Ses olusturulamadi")
 
         return Response(
-            content=result.content,
-            media_type="audio/mpeg",
-            headers={
-                "Content-Disposition": "inline; filename=kaanx.mp3"
-            }
+            content=bytes(audio),
+            media_type="audio/mpeg"
         )
 
     except HTTPException:
         raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception:
+        raise HTTPException(502, "TTS ses hatasi")
